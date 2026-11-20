@@ -145,7 +145,7 @@ def validate_ecdh_coverage(psbt: PSBT) -> Tuple[bool, str]:
 
     Checks:
     - Verify ECDH share coverage for each scan key associated with SP outputs
-    - Every ECDH share must have a corresponding DLEQ proof
+    - Every share must have a DLEQ proof, whether or not PSBT_OUT_SCRIPT is set.
     - If PSBT_OUT_SCRIPT is set, all eligible inputs must have ECDH coverage
     - DLEQ proofs must verify correctly
     """
@@ -191,36 +191,39 @@ def validate_ecdh_coverage(psbt: PSBT) -> Tuple[bool, str]:
             if not valid:
                 return False, f"Global DLEQ proof invalid: {msg}"
 
-        # Verify per-input coverage for eligible inputs
-        if scan_key_has_computed_output and not has_global_ecdh:
-            for i, input_map in enumerate(psbt.i):
-                if not is_input_eligible(input_map):
-                    continue
-                ecdh_share = input_map.get_by_key(PSBT_IN_SP_ECDH_SHARE, scan_key)
-                if not ecdh_share:
+        # A Signer verifies the other inputs' proofs before it computes the output
+        # scripts, so check the proof of every per-input share even when no script
+        # is set. Once one is set, every eligible input must also have a share,
+        # unless a global share covers them.
+        require_coverage = scan_key_has_computed_output and not has_global_ecdh
+        for i, input_map in enumerate(psbt.i):
+            ecdh_share = input_map.get_by_key(PSBT_IN_SP_ECDH_SHARE, scan_key)
+            if not ecdh_share:
+                # An input with no share has nothing to verify and may not carry its
+                # UTXO yet. Check its eligibility only when coverage is required.
+                if require_coverage and is_input_eligible(input_map):
                     return (
                         False,
                         f"Output script set but eligible input {i} missing ECDH share",
                     )
-                else:
-                    # Verify per-input DLEQ proofs
-                    dleq_proof = input_map.get_by_key(PSBT_IN_SP_DLEQ, scan_key)
-                    if not dleq_proof:
-                        return False, f"Input {i} ECDH share missing DLEQ proof"
+                continue
+            if not is_input_eligible(input_map):
+                continue
 
-                    # Get input public key A
-                    A = pubkey_from_eligible_input(input_map)
-                    if A is None:
-                        return (
-                            False,
-                            f"Input {i} missing public key for DLEQ verification",
-                        )
+            dleq_proof = input_map.get_by_key(PSBT_IN_SP_DLEQ, scan_key)
+            if not dleq_proof:
+                return False, f"Input {i} ECDH share missing DLEQ proof"
 
-                    valid, msg = validate_dleq_proof(
-                        A, scan_key, ecdh_share, dleq_proof
-                    )
-                    if not valid:
-                        return False, f"Input {i} DLEQ proof invalid: {msg}"
+            A = pubkey_from_eligible_input(input_map)
+            if A is None:
+                return (
+                    False,
+                    f"Input {i} missing public key for DLEQ verification",
+                )
+
+            valid, msg = validate_dleq_proof(A, scan_key, ecdh_share, dleq_proof)
+            if not valid:
+                return False, f"Input {i} DLEQ proof invalid: {msg}"
     return True, None
 
 

@@ -53,6 +53,7 @@ def validate_psbt_structure(psbt: PSBT) -> None:
     - ECDH shares must be 33 bytes
     - DLEQ proofs must be 64 bytes
     - TX_MODIFIABLE is zero when PSBT_OUT_SCRIPT set for SP output
+    - SP keys and ECDH shares must be valid points
     """
     # Check output requirements
     for i, output_map in enumerate(psbt.o):
@@ -89,50 +90,26 @@ def validate_psbt_structure(psbt: PSBT) -> None:
                 raise ValidationError(
                     f"Output {i} SP_V0_INFO has wrong length ({len(sp_info)} bytes, expected 66)"
                 )
+            validate_point(sp_info[:33], f"Output {i} SP_V0_INFO scan key")
+            validate_point(sp_info[33:], f"Output {i} SP_V0_INFO spend key")
 
-    # Validate ECDH share keydata and value lengths (global and per-input)
-    global_ecdh_shares = psbt.g.get_all_by_type(PSBT_GLOBAL_SP_ECDH_SHARE)
-    for scan_key, ecdh_share in global_ecdh_shares:
-        if len(scan_key) != 33:
-            raise ValidationError(
-                f"Global ECDH share scan key has wrong length ({len(scan_key)} bytes, expected 33)"
-            )
-        if len(ecdh_share) != 33:
-            raise ValidationError(
-                f"Global ECDH share has wrong length ({len(ecdh_share)} bytes, expected 33)"
-            )
-
-    for i, input_map in enumerate(psbt.i):
-        input_ecdh_shares = input_map.get_all_by_type(PSBT_IN_SP_ECDH_SHARE)
-        for scan_key, ecdh_share in input_ecdh_shares:
-            if len(scan_key) != 33:
-                raise ValidationError(
-                    f"Input {i} ECDH share scan key has wrong length ({len(scan_key)} bytes, expected 33)"
-                )
-            if len(ecdh_share) != 33:
-                raise ValidationError(
-                    f"Input {i} ECDH share has wrong length ({len(ecdh_share)} bytes, expected 33)"
-                )
-
-    # Validate DLEQ proof keydata and value lengths (global and per-input)
-    global_dleq_proofs = psbt.g.get_all_by_type(PSBT_GLOBAL_SP_DLEQ)
-    for scan_key, dleq_proof in global_dleq_proofs:
-        if len(scan_key) != 33:
-            raise ValidationError(
-                f"Global DLEQ proof scan key has wrong length ({len(scan_key)} bytes, expected 33)"
-            )
+    # Validate ECDH shares and DLEQ proofs (global and per-input)
+    for scan_key, ecdh_share in psbt.g.get_all_by_type(PSBT_GLOBAL_SP_ECDH_SHARE):
+        validate_point(scan_key, "Global ECDH share scan key")
+        validate_point(ecdh_share, "Global ECDH share value")
+    for scan_key, dleq_proof in psbt.g.get_all_by_type(PSBT_GLOBAL_SP_DLEQ):
+        validate_point(scan_key, "Global DLEQ proof scan key")
         if len(dleq_proof) != 64:
             raise ValidationError(
                 f"Global DLEQ proof has wrong length ({len(dleq_proof)} bytes, expected 64)"
             )
 
     for i, input_map in enumerate(psbt.i):
-        input_dleq_proofs = input_map.get_all_by_type(PSBT_IN_SP_DLEQ)
-        for scan_key, dleq_proof in input_dleq_proofs:
-            if len(scan_key) != 33:
-                raise ValidationError(
-                    f"Input {i} DLEQ proof scan key has wrong length ({len(scan_key)} bytes, expected 33)"
-                )
+        for scan_key, ecdh_share in input_map.get_all_by_type(PSBT_IN_SP_ECDH_SHARE):
+            validate_point(scan_key, f"Input {i} ECDH share scan key")
+            validate_point(ecdh_share, f"Input {i} ECDH share value")
+        for scan_key, dleq_proof in input_map.get_all_by_type(PSBT_IN_SP_DLEQ):
+            validate_point(scan_key, f"Input {i} DLEQ proof scan key")
             if len(dleq_proof) != 64:
                 raise ValidationError(
                     f"Input {i} DLEQ proof has wrong length ({len(dleq_proof)} bytes, expected 64)"
@@ -146,6 +123,18 @@ def validate_psbt_structure(psbt: PSBT) -> None:
                     raise ValidationError(
                         "PSBT_OUT_SCRIPT set for silent payments output but PSBT_GLOBAL_TX_MODIFIABLE not zeroed"
                     )
+
+
+def validate_point(point: bytes, name: str) -> None:
+    """Validate that a key or ECDH share is 33 bytes and a valid point"""
+    if len(point) != 33:
+        raise ValidationError(
+            f"{name} has wrong length ({len(point)} bytes, expected 33)"
+        )
+    try:
+        GE.from_bytes_compressed(point)
+    except ValueError:
+        raise ValidationError(f"{name} is not a valid point")
 
 
 def validate_ecdh_coverage(psbt: PSBT) -> None:

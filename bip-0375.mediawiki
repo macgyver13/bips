@@ -294,6 +294,18 @@ Use the provided [[bip-0375/test_runner.py|test runner]] to validate each test v
 | PSBT_GLOBAL_TX_MODIFIABLE field is non-zero when PSBT_OUT_SCRIPT set for sp output
 |-
 | PSBT Structure
+| PSBT_IN_SP_ECDH_SHARE scan key is not a valid point
+|-
+| PSBT Structure
+| PSBT_IN_SP_ECDH_SHARE value is not a valid point
+|-
+| PSBT Structure
+| PSBT_OUT_SP_V0_INFO scan key is not a valid point
+|-
+| PSBT Structure
+| PSBT_OUT_SP_V0_INFO spend key is not a valid point
+|-
+| PSBT Structure
 | missing PSBT_OUT_SCRIPT field when sending to non-sp output
 |-
 | ECDH Coverage
